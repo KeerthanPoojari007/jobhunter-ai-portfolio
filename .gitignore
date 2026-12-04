@@ -24,6 +24,10 @@ demo_data/*.sqlite3
 /data/
 /resumes/
 /exports/
+!/exports/
+/exports/*
+!/exports/__init__.py
+!/exports/excel.py
 /work/
 /demo_data/*.db
 !/demo_data/jobhunter_public_demo.db
