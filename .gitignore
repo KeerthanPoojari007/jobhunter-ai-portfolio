@@ -1,0 +1,43 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+resumes/
+.env
+.env.*
+!.env.example
+*.xlsx
+*.log
+.streamlit/secrets.toml
+
+# Generated local demo database and any demo resume uploads
+demo_data/*.db
+demo_data/*.sqlite
+demo_data/*.sqlite3
+/demo_data/resumes/
+
+# Local and historical material that must never enter a deployment repository
+/backups/
+/data/
+/resumes/
+/exports/
+/work/
+/demo_data/*.db
+!/demo_data/jobhunter_public_demo.db
+/demo_data/*.sqlite
+/demo_data/*.sqlite3
+/demo_data/resumes/
+*.backup*
+/PROJECT_MEMORY.md
+/PROJECT_MEMORY.md.md
+/Start JobHunter.pyw
+/create_project_backup.py
+/apply_*.py
+/fix_*.py
+/inspect_*.py
+/update_*.py
+/upgrade_*.py
+/connect_*.py
