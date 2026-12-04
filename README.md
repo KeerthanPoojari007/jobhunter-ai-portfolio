@@ -1,4 +1,7 @@
 # JobHunter AI
+**Live demo:** [Open JobHunter AI](https://keerthanpoojari007-jobhunter-ai-portfolio-app-hr919s.streamlit.app)
+
+> **Public read-only demo:** Uses a fictional sample profile. Live search results stay in your session. Profile edits, resume uploads, saved jobs, and application tracking are disabled.
 
 A local-first job search workspace built with Python, Streamlit, SQLite, Pandas, and OpenPyXL. It combines permitted public job feeds and employer career-board listings with India/Bengaluru eligibility filters, local resume matching, saved jobs, application tracking, and Excel export.
 
