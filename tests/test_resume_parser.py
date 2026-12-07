@@ -224,7 +224,11 @@ class ResumeProfilePersistenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             db_path = root / "test.db"
-            with patch.object(database, "DB_PATH", db_path), patch.object(database, "DATA_DIR", root):
+            with (
+                patch.object(database, "DB_PATH", db_path),
+                patch.object(database, "DATA_DIR", root),
+                patch.object(database, "PUBLIC_DEMO_MODE", False),
+            ):
                 # Simulate an older profile schema to exercise the safe additive migration.
                 with database.connection() as db:
                     db.execute("""CREATE TABLE profile (
@@ -288,6 +292,8 @@ class ResumeProfilePersistenceTests(unittest.TestCase):
                 patch.object(database, "DB_PATH", root / "jobhunter.db"),
                 patch.object(database, "DATA_DIR", root),
                 patch.object(database, "RESUME_DIR", resume_dir),
+                patch.object(database, "PUBLIC_DEMO_MODE", False),
+                patch.object(config, "PUBLIC_DEMO_MODE", False),
             ):
                 database.init_db()
                 upload = database.store_resume_upload(
@@ -324,6 +330,8 @@ class ResumeProfilePersistenceTests(unittest.TestCase):
                 patch.object(database, "DB_PATH", root / "jobhunter.db"),
                 patch.object(database, "DATA_DIR", root),
                 patch.object(database, "RESUME_DIR", resume_dir),
+                patch.object(database, "PUBLIC_DEMO_MODE", False),
+                patch.object(config, "PUBLIC_DEMO_MODE", False),
             ):
                 database.init_db()
                 database.save_profile({

@@ -29,6 +29,11 @@ fetch_public_jobs = public_boards.fetch_public_jobs
 @st.cache_data(ttl=300, show_spinner=False)
 def _cached_public_demo_fetch(query: str, city: str) -> dict:
     """Share-cache public feed responses across visitors; never cache visitor profile data."""
+    return _fetch_public_demo_jobs(query, city)
+
+
+def _fetch_public_demo_jobs(query: str, city: str) -> dict:
+    """Fetch approved sources without caching a visitor's custom role query."""
     source_errors = {}
     company_result = {"jobs_by_source": {}, "errors": {}}
     try:
@@ -54,6 +59,31 @@ def _cached_public_demo_fetch(query: str, city: str) -> dict:
         "YubHub": public_result.get("YubHub", []),
     }
     return {"source_jobs": source_jobs, "errors": source_errors}
+
+
+def _public_trial_values(roles_text: str, skills_text: str, experience: str) -> dict:
+    """Build bounded, session-only trial criteria from visitor-entered text."""
+    def split_values(value: str, limit: int) -> list[str]:
+        values = []
+        seen = set()
+        for item in re.split(r"[,;\n]", str(value or "")):
+            cleaned = " ".join(item.split())[:80]
+            key = cleaned.casefold()
+            if cleaned and key not in seen:
+                values.append(cleaned)
+                seen.add(key)
+            if len(values) >= limit:
+                break
+        return values
+
+    allowed_experience = {"", "Entry level", "1–3 years", "3–5 years", "5–8 years", "8+ years"}
+    return {
+        "target_roles": split_values(roles_text, 5),
+        "skills": split_values(skills_text, 30),
+        "locations": ["Bengaluru"],
+        "experience_level": experience if experience in allowed_experience else "",
+        "resume_text": "",
+    }
 
 
 def _normalize_public_session_jobs(jobs: list[dict]) -> list[dict]:
@@ -607,6 +637,7 @@ def _job_card(job: dict, index: int, *, show_score: bool = False) -> None:
     skills = [str(skill).strip() for skill in job.get("skills", []) if str(skill).strip()]
     salary = str(job.get("salary") or "").strip()
 
+    trial_active = PUBLIC_DEMO_MODE and bool(st.session_state.get("public_trial_profile"))
     posting_label = _posting_freshness_label(job)
 
     about_bullets, requirement_bullets, additional_bullets = _description_sections(job.get("description", ""))
@@ -621,7 +652,7 @@ def _job_card(job: dict, index: int, *, show_score: bool = False) -> None:
             st.markdown(f"**{company}** · {location} · {work_mode}")
         with top_right:
             if show_score:
-                st.metric("Sample profile match" if PUBLIC_DEMO_MODE else "Resume match", f"{job.get('match_score', 0)}%")
+                st.metric("Trial profile match" if trial_active else "Sample profile match" if PUBLIC_DEMO_MODE else "Resume match", f"{job.get('match_score', 0)}%")
 
         if job.get("is_demo"):
             st.badge("DEMO · fictional", color="orange")
@@ -656,7 +687,7 @@ def _job_card(job: dict, index: int, *, show_score: bool = False) -> None:
 
         st.caption(experience)
 
-        with st.expander("View job description, requirements and sample profile fit" if PUBLIC_DEMO_MODE else "View job description, requirements and resume fit"):
+        with st.expander("View job description, requirements and trial profile fit" if trial_active else "View job description, requirements and sample profile fit" if PUBLIC_DEMO_MODE else "View job description, requirements and resume fit"):
             st.markdown("**About the role**")
             if about_bullets:
                 st.markdown(_markdown_bullets(about_bullets))
@@ -675,9 +706,11 @@ def _job_card(job: dict, index: int, *, show_score: bool = False) -> None:
 
             if show_score:
                 st.caption("The component scores above use available evidence. Overall fit is a local estimate, not a hiring prediction.")
-                st.markdown("**Fictional profile evidence**" if PUBLIC_DEMO_MODE else "**Resume evidence**")
+                st.markdown("**Trial profile evidence**" if trial_active else "**Fictional profile evidence**" if PUBLIC_DEMO_MODE else "**Resume evidence**")
                 if matched_skills:
                     st.write(matched_skills)
+                elif trial_active:
+                    st.write("No listed requirement matched your trial profile.")
                 elif PUBLIC_DEMO_MODE:
                     st.write("No listed requirement matched the fictional sample profile.")
                 else:
@@ -818,9 +851,13 @@ def _render_jobs(title: str, kicker: str, description: str, *, saved: bool = Fal
             on_click=_clear_search_query,
             args=(f"{filter_key}_query",),
         )
-    profile = get_profile()
-    resume_data = get_resume_profile_details()
-    resume_details = resume_data.get("details", {}) if resume_data else {}
+    if PUBLIC_DEMO_MODE:
+        profile = st.session_state.get("public_trial_profile") or get_profile()
+        resume_details = {}
+    else:
+        profile = get_profile()
+        resume_data = get_resume_profile_details()
+        resume_details = resume_data.get("details", {}) if resume_data else {}
     profile_roles = _profile_role_queries(profile, resume_details)
     query = filters.get("query", "").strip() or " OR ".join(f'"{role}"' for role in profile_roles)
     location = filters.get("location", "").strip() or "Bengaluru"
@@ -833,7 +870,8 @@ def _render_jobs(title: str, kicker: str, description: str, *, saved: bool = Fal
     api_query = " OR ".join(api_terms)
     api_city = "Bangalore" if PUBLIC_DEMO_MODE or location.casefold() == "bengaluru" else location
     if PUBLIC_DEMO_MODE:
-        st.info("Live search checks approved public feeds for the fictional sample profile. Results stay in this session; public-feed responses are cached in server memory for five minutes. No profile or activity data is saved.")
+        st.info("Live search checks approved public feeds using your trial criteria." if st.session_state.get("public_trial_profile") else "Live search checks approved public feeds using the fictional sample profile.")
+        st.caption("Results and trial criteria stay in this browser session. Public-feed responses are cached in server memory for five minutes. No profile or activity data is saved.")
     else:
         st.caption("Fetch uses read-only public job feeds only. Coverage depends on those feeds and cannot guarantee every vacancy. It does not access or change LinkedIn or send your resume. YubHub and Remote OK feed jobs keep source credit and direct links. Himalayas listings link to the source and use its provided application link. Remote listings must explicitly allow India or identify an Indian location. Onsite and hybrid listings are limited to Bengaluru/Bangalore. APAC, Asia, and worldwide labels alone do not qualify. LinkedIn, Naukri, Indeed, Glassdoor, and Google Jobs open as external searches and are not scraped or signed into.")
     if st.button("Fetch live jobs", key="fetch_live_company_jobs", type="primary", disabled=PUBLIC_DEMO_MODE and saved):
@@ -983,10 +1021,15 @@ def _render_jobs(title: str, kicker: str, description: str, *, saved: bool = Fal
     unfiltered_count = len(jobs)
     if fit_only: jobs = [job for job in jobs if job.get("background_fit")]
     if fit_only and len(jobs) < unfiltered_count:
-        st.caption(f"Showing {len(jobs)} close matches out of {unfiltered_count} listings in this window. Turn off the close-match filter to review every resume score. Posting age uses the employer’s published date; import time is not treated as posting time.")
+        st.caption(f"Showing {len(jobs)} close matches out of {unfiltered_count} listings in this window. Turn off the close-match filter to review every {"profile" if PUBLIC_DEMO_MODE else "resume"} score. Posting age uses the employer’s published date; import time is not treated as posting time.")
     else:
         st.caption(f"{len(jobs)} listings in this window. Posting age uses the employer’s published date; import time is not treated as posting time.")
-    st.caption("Sample profile scores compare recognized requirements with the fictional profile; they are estimates, not hiring predictions." if PUBLIC_DEMO_MODE else "Resume match % compares recognized job requirements with your saved resume. Check the evidence and potential gaps shown on each card; this is a fit estimate, not a hiring prediction. Feed-observed dates indicate when JobHunter received a listing, not when the employer posted it.")
+    if PUBLIC_DEMO_MODE and st.session_state.get("public_trial_profile"):
+        st.caption("Trial profile scores compare recognized requirements with the criteria you entered; they are estimates, not hiring predictions.")
+    elif PUBLIC_DEMO_MODE:
+        st.caption("Sample profile scores compare recognized requirements with the fictional profile; they are estimates, not hiring predictions.")
+    else:
+        st.caption("Resume match % compares recognized job requirements with your saved resume. Check the evidence and potential gaps shown on each card; this is a fit estimate, not a hiring prediction. Feed-observed dates indicate when JobHunter received a listing, not when the employer posted it.")
     if not saved and not matched and freshness == "Last 7 days · fallback":
         outside_window = list(base_jobs)
         outside_window = matching_scoring.rank_jobs(_outside_posting_window(outside_window, 7), profile, resume_details)
@@ -1041,7 +1084,7 @@ def _render_jobs(title: str, kicker: str, description: str, *, saved: bool = Fal
             st.info(f"No{query_label} listings{location_label} in the connected public feeds with a verified posting date in the last 7 days.")
             st.caption("Choose ‘Any posting date’ to review older board entries, and open each employer listing to confirm applications are still being accepted. The links above search wider job boards.")
         elif fit_only:
-            st.info("No close matches in the selected window. Turn off ‘Only show close matches to my background’ to review every listing with its resume score.")
+            st.info("No close matches in the selected window. Turn off ‘Only show close matches to my background’ to review every listing with its profile score.")
         elif PUBLIC_DEMO_MODE:
             st.info(f"No sample or fetched listings{query_label}{location_label} match these filters. Use Fetch live jobs to check the approved public feeds.")
         else:
@@ -1121,15 +1164,48 @@ def render_page(page: str) -> None:
         if not jobs: st.info("The sample tracker is intentionally empty in this read-only demo." if PUBLIC_DEMO_MODE else "Your tracker is ready. Choose an application status on any job card to add a role here.")
     elif page == "Resume Profile":
         if PUBLIC_DEMO_MODE:
-            profile = get_profile()
-            _heading("Fictional sample", "Resume profile", "This profile is synthetic and is shown only to demonstrate explainable matching.")
-            st.info("Read-only public demo · no real person or resume is represented. Profile editing, resume uploads, and parsing are disabled.")
+            sample_profile = get_profile()
+            trial_profile = st.session_state.get("public_trial_profile")
+            profile = trial_profile or sample_profile
+            _heading("Try your own criteria", "Resume profile", "Explore how JobHunter AI evaluates job matches using criteria you enter.")
+            st.info("Read-only public demo · no resume upload, parsing, or personal profile is saved. Trial inputs remain in this browser session only.")
+
+            if trial_profile:
+                st.success("Your trial profile is active. Job matching will use these criteria.")
+                display_name = "Your trial profile"
+            else:
+                display_name = sample_profile["full_name"]
+                st.caption("The fictional sample profile is active by default. You can try your own criteria below.")
+
             with st.container(border=True):
-                st.markdown(f"**{escape(profile['full_name'])}**")
-                st.write(f"**Target roles:** {', '.join(profile['target_roles'])}")
-                st.write(f"**Skills:** {', '.join(profile['skills'])}")
-                st.write(f"**Preferred location:** {', '.join(profile['locations'])}")
-                st.write(f"**Experience:** {escape(profile['experience_level'])}")
+                st.markdown(f"**{display_name}**")
+                st.write(f"**Target roles:** {', '.join(profile['target_roles']) or 'Not specified'}")
+                st.write(f"**Skills:** {', '.join(profile['skills']) or 'Not specified'}")
+                st.write("**Preferred location:** Bengaluru")
+                st.write(f"**Experience:** {escape(profile['experience_level'] or 'Not specified')}")
+
+            st.divider()
+            st.subheader("Try Your Profile")
+            st.caption("Enter target roles and skills separated by commas. No name, email, resume, or other personal details are requested.")
+            with st.form("public_trial_profile_form"):
+                roles_text = st.text_input("Target roles", placeholder="e.g. Data Analyst, Business Analyst")
+                skills_text = st.text_input("Skills", placeholder="e.g. Excel, SQL, Python, Power BI")
+                experience = st.selectbox(
+                    "Experience range",
+                    ["", "Entry level", "1–3 years", "3–5 years", "5–8 years", "8+ years"],
+                )
+                submitted = st.form_submit_button("Try this profile", type="primary")
+
+            if submitted:
+                if not any(value.strip() for value in (roles_text, skills_text, experience)):
+                    st.warning("Enter at least one target role, skill, or experience range.")
+                else:
+                    st.session_state["public_trial_profile"] = _public_trial_values(roles_text, skills_text, experience)
+                    st.rerun()
+
+            if trial_profile and st.button("Reset to fictional sample profile", key="reset_public_trial_profile"):
+                st.session_state.pop("public_trial_profile", None)
+                st.rerun()
             return
         _heading("Make matches personal", "Resume profile", "Your profile stays in the local SQLite database on this computer.")
         _resume_upload_section()
@@ -1171,7 +1247,7 @@ def render_page(page: str) -> None:
             (
                 "Fetch public-feed and employer-board listings on demand, with source attribution and India/Bengaluru eligibility rules.",
                 "Compare available skills, role, experience, and location evidence using a deterministic local score.",
-                "Save roles, update application status manually, and export a tracker when useful.",
+                "Explore saved jobs and application tracking in the full local application. These features are disabled in this read-only public demo.",
             ),
         ):
             with col:
@@ -1184,12 +1260,12 @@ def render_page(page: str) -> None:
             "- **Interface:** Streamlit pages and reusable job cards.\n"
             "- **Sources:** read-only public feeds, including the attributed Himalayas remote API, and employer career-board adapters, each with independent error handling.\n"
             "- **Matching:** local, deterministic scoring with visible component scores and skill evidence.\n"
-            "- **Storage:** SQLite for profile, listings, saved roles, and application status.\n"
-            "- **Resume parsing:** local PDF and DOCX text extraction with editable review before saving confirmed details."
+            "- **Storage (full local application):** SQLite stores profile, listings, saved roles, and application status. Public demo data uses a separate read-only database.\n"
+            "- **Resume parsing (full local application):** PDF and DOCX text extraction with editable review before saving confirmed details. Resume uploads and parsing are disabled in the public demo."
         )
         st.subheader("Privacy and boundaries")
         st.markdown(
-            "- Profile data, the SQLite database, and uploaded resumes stay in the local project folders.\n"
+            "- **Full local application:** Profile data, the SQLite database, and uploaded resumes stay in local project folders. **Public demo:** Trial profile inputs are session-only, the separate demo database is read-only, and resume uploads are disabled.\n"
             "- Resume text is not sent to job sources; only the search term and city are used for feed requests.\n"
             "- The app does not scrape job boards, sign into external accounts, or submit applications.\n"
             "- Remote listings are kept only when India eligibility is established; onsite and hybrid listings are limited to Bengaluru/Bangalore."

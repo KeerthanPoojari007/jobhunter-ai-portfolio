@@ -14,6 +14,7 @@ class FeedFreshnessTests(unittest.TestCase):
         self.patches = [
             patch.object(database, "DB_PATH", self.db_path),
             patch.object(database, "DATA_DIR", self.root),
+            patch.object(database, "PUBLIC_DEMO_MODE", False),
             patch.object(database, "RESUME_DIR", self.root / "resumes"),
         ]
         for item in self.patches:
