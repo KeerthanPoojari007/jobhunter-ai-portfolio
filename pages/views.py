@@ -178,6 +178,7 @@ def _public_job_matches_filters(job: dict, filters: dict[str, str]) -> bool:
     return True
 from exports import jobs_to_xlsx
 from matching import scoring as matching_scoring, sorting as matching_sorting
+from matching.skill_gap import analyze_job_skill_gaps, analyze_overall_skill_gaps
 from resume_parsing import parser as resume_parser
 
 
@@ -627,7 +628,7 @@ def _description_sections(value: str) -> tuple[list[str], list[str], list[str]]:
     return grouped["about"], grouped["requirements"], grouped["additional"]
 
 
-def _job_card(job: dict, index: int, *, show_score: bool = False) -> None:
+def _job_card(job: dict, index: int, *, show_score: bool = False, profile: dict | None = None, resume_details: dict | None = None) -> None:
     title = escape(str(job.get("title") or "Untitled role"))
     company = escape(str(job.get("company") or "Unknown employer"))
     location = escape(str(job.get("location") or "Location not specified"))
@@ -718,6 +719,80 @@ def _job_card(job: dict, index: int, *, show_score: bool = False) -> None:
                 if missing_skills:
                     st.markdown("**Potential skill gaps**")
                     st.write(missing_skills)
+
+        if profile is not None or resume_details is not None:
+            with st.expander("Skill Gap Analysis", expanded=False):
+                analysis = analyze_job_skill_gaps(
+                    job,
+                    resume_details=resume_details or {},
+                    profile=profile or {},
+                )
+                st.caption(
+                    "This analysis is separate from the match score. "
+                    "Not detected means the skill was not found in the available evidence; "
+                    "it does not mean you lack the skill."
+                )
+
+                if PUBLIC_DEMO_MODE:
+                    st.markdown("**Profile criteria comparison**")
+                    listed = [
+                        item["skill"] for item in analysis["requirements"]
+                        if item["profile_listed"]
+                    ]
+                    if listed:
+                        st.write(", ".join(listed))
+                    else:
+                        st.caption("No identified job skills match the skills listed in this trial or sample profile.")
+
+                    for priority, label in (
+                        ("Required", "Required skills"),
+                        ("Preferred", "Preferred skills"),
+                        ("Unclassified", "Skills with no clear priority"),
+                    ):
+                        items = [
+                            item["skill"] for item in analysis["requirements"]
+                            if item["priority"] == priority
+                        ]
+                        st.markdown(f"**{label}**")
+                        st.write(", ".join(items) if items else "None identified")
+
+                    st.caption("Trial-profile criteria are not verified resume evidence.")
+                else:
+                    st.metric(
+                        "Required-skill resume coverage",
+                        analysis["coverage_label"],
+                        help="Only skills detected in confirmed resume details count as covered. Unclear evidence is not counted.",
+                    )
+                    st.caption(
+                        f"{analysis['required_detected']} of "
+                        f"{analysis['required_count']} identified required skills detected in confirmed resume details."
+                    )
+
+                    for priority, label in (
+                        ("Required", "Required skills"),
+                        ("Preferred", "Preferred skills"),
+                        ("Unclassified", "Skills with no clear priority"),
+                    ):
+                        items = [
+                            item for item in analysis["requirements"]
+                            if item["priority"] == priority
+                        ]
+                        st.markdown(f"**{label}**")
+                        if not items:
+                            st.caption("None identified.")
+                            continue
+
+                        for item in items:
+                            status_label = (
+                                f" ? {item['resume_status']}"
+                                if priority == "Required" else ""
+                            )
+                            st.write(f"- {item['skill']}{status_label}")
+
+                    if analysis["unclear_required"]:
+                        st.caption(
+                            "Unclear evidence needs manual review and is not counted as detected."
+                        )
 
         left, mid, right = st.columns([1, 1.3, 2.2])
         with left:
@@ -1103,7 +1178,7 @@ def _render_jobs(title: str, kicker: str, description: str, *, saved: bool = Fal
         st.caption(f"Showing all {len(jobs)} listings.")
 
     for index, job in enumerate(page_jobs):
-        _job_card(job, index, show_score=True)
+        _job_card(job, index, show_score=True, profile=profile, resume_details=resume_details)
 
     if jobs and page_count > 1:
         st.divider()
@@ -1231,6 +1306,58 @@ def render_page(page: str) -> None:
                 to_list = lambda val: [v.strip() for v in val.split(",") if v.strip()]
                 save_profile({"full_name": name, "email": email, "target_roles": to_list(roles), "skills": to_list(skills), "locations": to_list(locations), "experience_level": level, "resume_text": resume})
                 st.success("Profile saved locally.")
+
+        st.divider()
+        st.subheader("Overall Skill Gap Analysis")
+        st.caption(
+            "Recurring skill requirements across non-demo job listings, compared "
+            "with confirmed resume evidence. This analysis does not change match scores."
+        )
+
+        confirmed_data = get_resume_profile_details()
+        confirmed_details = confirmed_data.get("details", {}) if confirmed_data else {}
+        available_jobs = list_jobs(include_demo=False)
+        overall = analyze_overall_skill_gaps(
+            available_jobs,
+            resume_details=confirmed_details,
+            profile=p,
+        )
+
+        if not overall["skills"]:
+            st.info("No identifiable skill requirements were found in the available non-demo job listings.")
+        else:
+            required_skills = [
+                item for item in overall["skills"] if item["required_in"] > 0
+            ]
+            if required_skills:
+                st.markdown("**Most recurring required skills**")
+                for item in required_skills[:10]:
+                    st.write(
+                        f"- **{item['skill']}** ? required in {item['required_in']} "
+                        f"job(s); detected in {item['detected_in_resume']}, "
+                        f"not detected in {item['not_detected_in_resume']}, "
+                        f"unclear in {item['unclear_in_resume']}."
+                    )
+            else:
+                st.info("No clearly required skills were identified across the available job listings.")
+
+            preferred_skills = [
+                item for item in overall["skills"] if item["preferred_in"] > 0
+            ]
+            if preferred_skills:
+                with st.expander("Recurring preferred skills"):
+                    for item in preferred_skills[:10]:
+                        st.write(
+                            f"- **{item['skill']}** ? preferred in "
+                            f"{item['preferred_in']} job(s)."
+                        )
+
+            st.caption(
+                f"Based on {overall['jobs_analyzed']} non-demo job listings. "
+                "Not detected means the skill was not found in confirmed resume "
+                "evidence; it does not mean you lack the skill. Manually entered "
+                "profile skills are not treated as verified resume evidence."
+            )
     elif page == "About":
         _heading(
             "Project overview",
