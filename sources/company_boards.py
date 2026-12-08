@@ -5,6 +5,7 @@ from html import unescape
 from urllib.request import Request, urlopen
 from datetime import datetime, timezone
 from urllib.parse import urlencode
+from . import workday
 
 
 BOARDS = {
@@ -196,13 +197,19 @@ def fetch_company_jobs_detailed():
         "Arcana Analytics": _fetch_arcana,
         "Sarvam AI": _fetch_sarvam,
         "Grab": _fetch_grab,
+        "Workday": workday.fetch_workday_jobs_detailed,
     }
     jobs_by_source = {}
     errors = {}
 
     for source_name, fetcher in fetchers.items():
         try:
-            if source_name == "Grab":
+            if source_name == "Workday":
+                result = fetcher()
+                jobs_by_source.update(result.get("jobs_by_source", {}))
+                if result.get("errors"):
+                    errors.update(result["errors"])
+            elif source_name == "Grab":
                 jobs, detail_errors = fetcher()
                 jobs_by_source[source_name] = jobs
                 if detail_errors:

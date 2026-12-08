@@ -10,7 +10,8 @@ class CompanyBoardTests(unittest.TestCase):
         with patch.object(company_boards, "_fetch_fam", side_effect=RuntimeError("Fam unavailable")), \
              patch.object(company_boards, "_fetch_arcana", return_value=[{"title": "Arcana job"}]), \
              patch.object(company_boards, "_fetch_sarvam", return_value=[{"title": "Sarvam job"}]), \
-             patch.object(company_boards, "_fetch_grab", return_value=([{"title": "Grab job"}], [])):
+             patch.object(company_boards, "_fetch_grab", return_value=([{"title": "Grab job"}], [])), \
+             patch.object(company_boards.workday, "fetch_workday_jobs_detailed", return_value={"jobs_by_source": {"Workday (PwC)": []}, "errors": {}}):
 
             result = company_boards.fetch_company_jobs_detailed()
 

@@ -1,6 +1,6 @@
-﻿import unittest
+import unittest
 
-from sources.location_rules import india_bengaluru_eligible
+from sources.location_rules import india_bengaluru_eligible, workday_bengaluru_eligible
 
 
 class LocationEligibilityTests(unittest.TestCase):
@@ -47,6 +47,46 @@ class LocationEligibilityTests(unittest.TestCase):
             "work_mode": "Onsite",
         }))
 
+
+    def test_workday_bengaluru_only_is_accepted(self):
+        self.assertTrue(workday_bengaluru_eligible({
+            "location": "Bengaluru, India", "work_mode": "Onsite",
+        }))
+
+    def test_workday_bengaluru_hybrid_is_accepted(self):
+        self.assertTrue(workday_bengaluru_eligible({
+            "location": "Bengaluru, India", "work_mode": "Hybrid",
+        }))
+
+    def test_workday_bengaluru_kolkata_multi_location_is_rejected(self):
+        self.assertFalse(workday_bengaluru_eligible({
+            "location": "Kolkata, India; Bengaluru, India", "work_mode": "Onsite",
+        }))
+
+    def test_workday_bengaluru_hyderabad_multi_location_is_rejected(self):
+        self.assertFalse(workday_bengaluru_eligible({
+            "location": "Bengaluru and Hyderabad", "work_mode": "Hybrid",
+        }))
+
+    def test_workday_india_remote_is_accepted(self):
+        self.assertTrue(workday_bengaluru_eligible({
+            "location": "Remote - India", "work_mode": "Remote",
+        }))
+
+    def test_workday_apac_remote_is_rejected(self):
+        self.assertFalse(workday_bengaluru_eligible({
+            "location": "Remote - APAC", "work_mode": "Remote",
+        }))
+
+    def test_workday_worldwide_remote_is_rejected(self):
+        self.assertFalse(workday_bengaluru_eligible({
+            "location": "Worldwide", "work_mode": "Remote",
+        }))
+
+    def test_workday_unspecified_location_is_rejected(self):
+        self.assertFalse(workday_bengaluru_eligible({
+            "location": "", "work_mode": "Not specified",
+        }))
 
 if __name__ == "__main__":
     unittest.main()

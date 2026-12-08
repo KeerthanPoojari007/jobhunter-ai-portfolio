@@ -19,7 +19,7 @@ from database import counts, get_profile, get_resume_profile_details, list_jobs,
 from database import import_live_jobs
 from sources import company_boards
 from sources import public_boards
-from sources.location_rules import india_bengaluru_eligible
+from sources.location_rules import india_bengaluru_eligible, workday_bengaluru_eligible
 company_boards = importlib.reload(company_boards)
 public_boards = importlib.reload(public_boards)
 fetch_company_jobs = company_boards.fetch_company_jobs
@@ -86,6 +86,15 @@ def _public_trial_values(roles_text: str, skills_text: str, experience: str) -> 
     }
 
 
+def _job_location_eligible(job: dict) -> bool:
+    source = str(job.get('source') or '').casefold()
+
+    if source.startswith('workday'):
+        return workday_bengaluru_eligible(job)
+
+    return india_bengaluru_eligible(job)
+
+
 def _normalize_public_session_jobs(jobs: list[dict]) -> list[dict]:
     """Shape eligible public listings for cards without inventing dates or writing to SQLite."""
     normalized = []
@@ -95,7 +104,7 @@ def _normalize_public_session_jobs(jobs: list[dict]) -> list[dict]:
         required = ("source", "source_id", "title", "company")
         if any(not str(job.get(key, "")).strip() for key in required):
             continue
-        if not india_bengaluru_eligible(job):
+        if not _job_location_eligible(job):
             continue
         key = (str(job["source"]).strip(), str(job["source_id"]).strip())
         if key in seen:
@@ -147,7 +156,7 @@ def _store_live_fetch_results(
 
 
 def _public_job_matches_filters(job: dict, filters: dict[str, str]) -> bool:
-    if not india_bengaluru_eligible(job):
+    if not _job_location_eligible(job):
         return False
     query = filters.get("query", "").strip().casefold()
     if query:
@@ -983,7 +992,7 @@ def _render_jobs(title: str, kicker: str, description: str, *, saved: bool = Fal
                 }
 
             all_jobs = [job for source_list in source_jobs.values() for job in source_list]
-            eligible_jobs = [job for job in all_jobs if india_bengaluru_eligible(job)]
+            eligible_jobs = [job for job in all_jobs if _job_location_eligible(job)]
             rejected_count = len(all_jobs) - len(eligible_jobs)
 
             if PUBLIC_DEMO_MODE:
@@ -1008,10 +1017,10 @@ def _render_jobs(title: str, kicker: str, description: str, *, saved: bool = Fal
                     "Source": name,
                     "Fetched": len(items),
                     "Eligible": sum(
-                        1 for job in items if india_bengaluru_eligible(job)
+                        1 for job in items if _job_location_eligible(job)
                     ),
                     "Excluded": sum(
-                        1 for job in items if not india_bengaluru_eligible(job)
+                        1 for job in items if not _job_location_eligible(job)
                     ),
                 }
                 for name, items in source_jobs.items()
@@ -1075,7 +1084,7 @@ def _render_jobs(title: str, kicker: str, description: str, *, saved: bool = Fal
     st.divider()
 
     # Combine the bundled demo records with only this visitor's in-memory public results.
-    base_jobs = [job for job in list_jobs(**filters, saved_only=saved) if india_bengaluru_eligible(job)]
+    base_jobs = [job for job in list_jobs(**filters, saved_only=saved) if _job_location_eligible(job)]
     if PUBLIC_DEMO_MODE and not saved:
         signature = (api_query.casefold(), api_city.casefold())
         if st.session_state.get("public_live_signature") == signature:
