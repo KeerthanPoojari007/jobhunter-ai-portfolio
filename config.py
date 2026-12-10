@@ -13,7 +13,7 @@ MAX_RESUME_UPLOAD_BYTES = 15 * 1024 * 1024
 NAV_ITEMS = [
     ("Dashboard", "⌂"), ("Find Jobs", "⌕"), ("Matched Jobs", "✧"),
     ("Saved Jobs", "♡"), ("Application Tracker", "▤"),
-    ("Resume Profile", "◉"), ("Settings", "⚙"), ("About", "ⓘ"),
+    ("Resume Profile", "◉"), ("JD Analyzer", "▧"), ("Settings", "⚙"), ("About", "ⓘ"),
 ]
 APPLICATION_STATUSES = ["Interested", "Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"]
 
@@ -21,3 +21,4 @@ APPLICATION_STATUSES = ["Interested", "Applied", "Interviewing", "Offer", "Rejec
 def setup_page() -> None:
     import streamlit as st
     st.set_page_config(page_title=APP_NAME, page_icon=PAGE_ICON, layout="wide", initial_sidebar_state="expanded")
+LINKEDIN_ALERTS_FEED_URL = os.environ.get("LINKEDIN_ALERTS_FEED_URL", "").strip()

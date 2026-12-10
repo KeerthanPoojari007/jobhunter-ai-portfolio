@@ -395,6 +395,39 @@ def list_resume_uploads() -> list[dict[str, Any]]:
         rows = db.execute("SELECT * FROM resume_uploads ORDER BY uploaded_at DESC, id DESC").fetchall()
     return [dict(row) for row in rows]
 
+def delete_resume_upload(upload_id: int) -> dict[str, bool] | None:
+    """Delete one saved resume and detach it from profile details without deleting those details."""
+    if PUBLIC_DEMO_MODE or DB_PATH.name == "jobhunter_public_demo.db":
+        raise PermissionError("Resume deletion is disabled in the public read-only demo.")
+    if not isinstance(upload_id, int) or upload_id <= 0:
+        raise ValueError("A valid resume ID is required.")
+
+    with connection() as db:
+        row = db.execute(
+            "SELECT stored_name FROM resume_uploads WHERE id = ?", (upload_id,)
+        ).fetchone()
+        if row is None:
+            return None
+
+        stored_name = row["stored_name"]
+        candidate = (RESUME_DIR / stored_name).resolve()
+        if Path(stored_name).name != stored_name or candidate.parent != RESUME_DIR.resolve():
+            raise ValueError("The resume path is invalid; no records or files were deleted.")
+
+        db.execute(
+            "UPDATE resume_profile_details SET source_resume_upload_id = NULL WHERE source_resume_upload_id = ?",
+            (upload_id,),
+        )
+        db.execute("DELETE FROM resume_uploads WHERE id = ?", (upload_id,))
+
+    file_removed = False
+    if candidate.is_file():
+        candidate.unlink()
+        file_removed = True
+
+    return {"deleted": True, "file_removed": file_removed}
+
+
 def import_live_jobs(jobs: list[dict[str, Any]]) -> dict[str, int]:
     """Insert or refresh live jobs using dates supplied by the source board."""
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")

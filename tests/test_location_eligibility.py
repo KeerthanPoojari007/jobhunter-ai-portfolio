@@ -88,5 +88,32 @@ class LocationEligibilityTests(unittest.TestCase):
             "location": "", "work_mode": "Not specified",
         }))
 
+
+    def test_remote_pune_is_accepted(self):
+        self.assertTrue(india_bengaluru_eligible({
+            "location": "Remote - Pune",
+            "work_mode": "Remote",
+        }))
+
+    def test_workday_remote_pune_is_accepted(self):
+        self.assertTrue(workday_bengaluru_eligible({
+            "location": "Remote - Pune",
+            "work_mode": "Remote",
+        }))
+
+    def test_workday_remote_mode_with_india_location_is_accepted(self):
+        self.assertTrue(workday_bengaluru_eligible({
+            "location": "India",
+            "work_mode": "Remote",
+        }))
+
+    def test_indianapolis_is_not_mistaken_for_india(self):
+        job = {
+            "location": "Remote - Indianapolis",
+            "work_mode": "Remote",
+        }
+        self.assertFalse(india_bengaluru_eligible(job))
+        self.assertFalse(workday_bengaluru_eligible(job))
+
 if __name__ == "__main__":
     unittest.main()

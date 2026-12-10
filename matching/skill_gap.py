@@ -32,13 +32,72 @@ SKILL_ALIASES = {
     "azure": ("azure", "microsoft azure"),
     "communication": ("communication", "verbal communication"),
     "project management": ("project management",),
-    "stakeholder management": ("stakeholder management",),
+    "stakeholder management": (
+        "stakeholder management",
+        "client stakeholder management",
+    ),
+
+    # Business analysis and requirements
+    "business requirements document": (
+        "brd", "business requirements document", "business requirement document",
+    ),
+    "functional requirements document": (
+        "frd", "functional requirements document", "functional requirement document",
+    ),
+    "user stories": ("user story", "user stories"),
+    "acceptance criteria": ("acceptance criteria", "acceptance criterion"),
+    "use cases": ("use case", "use cases"),
+    "requirements gathering": (
+        "requirements gathering", "requirement gathering", "gathering requirements",
+    ),
+    "requirements analysis": (
+        "requirements analysis", "requirement analysis",
+    ),
+    "requirements documentation": (
+        "requirements documentation", "documenting requirements",
+    ),
+    "process mapping": (
+        "process mapping", "process map", "process flows", "process flow",
+    ),
+    "solution documentation": ("solution documentation",),
+    "sdlc": (
+        "sdlc", "software development life cycle", "software development lifecycle",
+    ),
+    "agile": ("agile", "agile methodology", "agile methodologies"),
+    "scrum": ("scrum", "scrum framework"),
+    "uat": ("uat", "user acceptance testing"),
+
+    # Business analysis and collaboration tools
+    "jira": ("jira",),
+    "confluence": ("confluence",),
+    "miro": ("miro",),
+    "figma": ("figma",),
+    "power query": ("power query", "microsoft power query"),
+    "dax": ("dax",),
+
+    # Data and database concepts
+    "etl": ("etl", "extract transform load", "extract, transform, load"),
+    "data warehousing": ("data warehousing", "data warehouse", "data warehouses"),
+    "database concepts": (
+        "database concepts", "database fundamentals",
+        "relational database", "relational databases",
+    ),
+    "data governance": ("data governance",),
+    "data storytelling": ("data storytelling",),
+
+    # AI and emerging technology
+    "llms": ("llms", "large language models"),
+    "ai/ml": ("ai/ml", "artificial intelligence and machine learning"),
+    "computer vision": ("computer vision",),
+    "wireframing": ("wireframing", "wireframe", "wireframes"),
 }
 
 REQUIRED_TERMS = (
     "required", "must-have", "must have", "essential",
     "must possess", "mandatory", "you will need",
     "requirement", "requirements",
+    "minimum qualifications", "required qualifications",
+    "basic qualifications", "essential qualifications",
 )
 PREFERRED_TERMS = (
     "preferred", "desirable", "nice to have", "nice-to-have",
@@ -143,11 +202,29 @@ def extract_job_requirements(job):
         else:
             add(item, "", "structured job skills")
 
-    # Description lines retain their local wording for priority classification.
+    # Carry clear section-heading priorities forward to skills listed below.
+    active_priority = "Unclassified"
     for line in re.split(r"[\n\r]+|(?<=[.!?])\s+", description):
-        for canonical, aliases in SKILL_ALIASES.items():
-            if any(_contains(line, alias) for alias in aliases):
-                add(canonical, line, "job description")
+        line_priority = _priority(line)
+        matched_skills = [
+            canonical
+            for canonical, aliases in SKILL_ALIASES.items()
+            if any(_contains(line, alias) for alias in aliases)
+        ]
+
+        if not matched_skills:
+            if line_priority != "Unclassified":
+                active_priority = line_priority
+            elif line.strip() and len(line.strip()) < 80 and not re.search(r"[.!?;:]$", line.strip()):
+                active_priority = "Unclassified"
+            continue
+
+        context = line
+        if active_priority != "Unclassified":
+            context = f"{active_priority} {line}"
+
+        for canonical in matched_skills:
+            add(canonical, context, "job description")
 
     for item in requirements.values():
         item.pop("_priority_conflict", None)

@@ -149,6 +149,7 @@ def main() -> None:
     with st.sidebar:
         st.markdown(f"## {PAGE_ICON} {APP_NAME}")
         st.caption("Your focused workspace for the next move.")
+        st.toggle("Dark mode", key="dark_mode")
         st.divider()
         if "page" not in st.session_state:
             st.session_state.page = "Dashboard"
@@ -166,6 +167,186 @@ def main() -> None:
         else:
             st.markdown('<span class="pill">● Local workspace</span>', unsafe_allow_html=True)
             st.caption("No applications are submitted automatically.")
+
+
+    if st.session_state.get("dark_mode", False):
+        st.markdown(
+            """<style>
+            :root { color-scheme: dark !important; }
+            html, body, .stApp, [data-testid="stAppViewContainer"],
+            [data-testid="stHeader"] {
+                background: #11101A !important;
+                color: #E8E5F2 !important;
+                color-scheme: dark !important;
+            }
+            h1, h2, h3, h4, h5, h6,
+            [data-testid="stHeadingWithActionElements"] {
+                color: #F5F1FF !important;
+            }
+            p, li, label, small, summary, .stMarkdown,
+            [data-testid="stMarkdownContainer"],
+            [data-testid="stCaptionContainer"], .small-muted {
+                color: #C6C0D5 !important;
+            }
+            [data-testid="stSidebar"] {
+                background: #191725 !important;
+                border-right: 1px solid #393249 !important;
+            }
+            [data-testid="stSidebar"] *,
+            [data-testid="stSidebar"] [data-testid="stMarkdownContainer"],
+            [data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
+                color: #D8D2E8 !important;
+            }
+            .nav-active {
+                background: #6D28D9 !important;
+                color: #FFFFFF !important;
+                border-color: #8B5CF6 !important;
+            }
+            .nav-active * {
+                color: #FFFFFF !important;
+                -webkit-text-fill-color: #FFFFFF !important;
+            }
+            .hero {
+                background: linear-gradient(115deg, #29213F, #211C32 58%, #302345) !important;
+                border-color: #51416F !important;
+                color: #F5F1FF !important;
+            }
+            .hero h2, .hero p { color: #F5F1FF !important; }
+            .job-card, [data-testid="stMetric"] {
+                background: #201D2C !important;
+                color: #E8E5F2 !important;
+                border-color: #393249 !important;
+                box-shadow: 0 2px 8px #00000030 !important;
+            }
+            .job-title, [data-testid="stMetricValue"],
+            [data-testid="stMetricValue"] div {
+                color: #F5F1FF !important;
+            }
+            .job-meta, [data-testid="stMetricLabel"],
+            [data-testid="stMetricLabel"] p {
+                color: #BDB5D0 !important;
+            }
+            .pill {
+                background: #302544 !important;
+                color: #E9DFFF !important;
+                border-color: #59447B !important;
+            }
+            .score, .eyebrow { color: #C4A7FF !important; }
+            [data-testid="stWidgetLabel"],
+            [data-testid="stWidgetLabel"] p,
+            [data-testid="stWidgetLabel"] label {
+                color: #E8E5F2 !important;
+            }
+            input, textarea, [data-baseweb="input"],
+            [data-baseweb="textarea"], [data-baseweb="select"]>div,
+            [data-baseweb="datepicker"] input {
+                background: #201D2C !important;
+                color: #F5F1FF !important;
+                border-color: #51496A !important;
+                -webkit-text-fill-color: #F5F1FF !important;
+            }
+            input::placeholder, textarea::placeholder {
+                color: #A79DBB !important;
+                -webkit-text-fill-color: #A79DBB !important;
+            }
+            [data-baseweb="select"] *, [data-baseweb="input"] *,
+            [data-baseweb="textarea"] * {
+                color: #F5F1FF !important;
+            }
+            [data-baseweb="popover"], [data-baseweb="menu"],
+            [role="listbox"], [role="option"] {
+                background: #201D2C !important;
+                color: #F5F1FF !important;
+            }
+            [role="option"]:hover, [role="option"][aria-selected="true"] {
+                background: #39304D !important;
+                color: #FFFFFF !important;
+            }
+            [data-testid="stBaseButton-secondary"],
+            button[kind="secondary"],
+            [data-testid="stLinkButton"] a, .stLinkButton a {
+                background: #292437 !important;
+                color: #F5F1FF !important;
+                -webkit-text-fill-color: #F5F1FF !important;
+                border-color: #51496A !important;
+            }
+            [data-testid="stBaseButton-secondary"] *,
+            button[kind="secondary"] *,
+            [data-testid="stLinkButton"] a *,
+            .stLinkButton a * {
+                color: #F5F1FF !important;
+                -webkit-text-fill-color: #F5F1FF !important;
+            }
+            [data-testid="stBaseButton-primary"],
+            button[kind="primary"] {
+                background: #6D28D9 !important;
+                color: #FFFFFF !important;
+                border-color: #8B5CF6 !important;
+            }
+            [data-testid="stAlert"] {
+                background: #29213F !important;
+                color: #E8E5F2 !important;
+                border-color: #59447B !important;
+            }
+            [data-testid="stAlert"] p,
+            [data-testid="stAlert"] div,
+            [data-testid="stAlert"] span {
+                color: #E8E5F2 !important;
+            }
+            [data-testid="stDataFrame"], [data-testid="stTable"], table,
+            [data-testid="stDataEditor"] {
+                background: #201D2C !important;
+                color: #E8E5F2 !important;
+                border-color: #51496A !important;
+                color-scheme: dark !important;
+            }
+            [data-testid="stDataFrame"] *,
+            [data-testid="stDataEditor"] *,
+            [data-testid="stTable"] *, table th, table td {
+                color: #E8E5F2 !important;
+                border-color: #51496A !important;
+            }
+            [data-testid="stDataFrame"] .stDataFrameGlideDataEditor,
+            [data-testid="stDataEditor"] .stDataFrameGlideDataEditor {
+                color-scheme: dark !important;
+                --gdg-bg-cell: #201D2C !important;
+                --gdg-bg-cell-medium: #292437 !important;
+                --gdg-bg-header: #393249 !important;
+                --gdg-bg-header-hovered: #51496A !important;
+                --gdg-bg-header-has-focus: #51496A !important;
+                --gdg-bg-group-header: #292437 !important;
+                --gdg-bg-group-header-hovered: #393249 !important;
+                --gdg-text-dark: #F5F1FF !important;
+                --gdg-text-medium: #E8E5F2 !important;
+                --gdg-text-light: #C6C0D5 !important;
+                --gdg-text-header: #F5F1FF !important;
+                --gdg-text-group-header: #F5F1FF !important;
+                --gdg-text-header-selected: #FFFFFF !important;
+                --gdg-bg-icon-header: #C6C0D5 !important;
+                --gdg-fg-icon-header: #E8E5F2 !important;
+                --gdg-border-color: #51496A !important;
+                --gdg-horizontal-border-color: #51496A !important;
+            }
+            [data-testid="stDataFrame"] [role="grid"],
+            [data-testid="stDataEditor"] [role="grid"] {
+                background: #201D2C !important;
+                color: #E8E5F2 !important;
+            }
+            [data-testid="stDataFrame"] [role="columnheader"],
+            [data-testid="stDataEditor"] [role="columnheader"] {
+                background: #393249 !important;
+                color: #F5F1FF !important;
+            }
+            [data-testid="stDataFrame"] [role="gridcell"],
+            [data-testid="stDataEditor"] [role="gridcell"] {
+                background: #201D2C !important;
+                color: #E8E5F2 !important;
+            }
+            [data-testid="stDataFrame"] canvas { color-scheme: dark !important; }
+            a { color: #C4A7FF !important; }
+            </style>""",
+            unsafe_allow_html=True,
+        )
 
     page_views.render_page(st.session_state.page)
 

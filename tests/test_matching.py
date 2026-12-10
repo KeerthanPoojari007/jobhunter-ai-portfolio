@@ -204,7 +204,22 @@ class MatchingEngineTests(unittest.TestCase):
         ranked = rank_jobs([job], profile)
         self.assertEqual(ranked[0]["score_breakdown"], {"skills": 100})
         self.assertEqual(ranked[0]["match_score"], 100)
+        self.assertEqual(ranked[0]["match_information_status"], "available")
 
 
+
+    def test_listing_without_recognized_requirements_has_insufficient_status(self):
+        job = {
+            "title": "Data Analyst",
+            "description": "",
+            "skills": [],
+            "experience": "",
+        }
+        profile = {
+            "target_roles": ["Data Analyst"],
+            "location": "Bengaluru",
+        }
+        ranked = rank_jobs([job], profile)
+        self.assertEqual(ranked[0]["match_information_status"], "insufficient")
 if __name__ == "__main__":
     unittest.main()

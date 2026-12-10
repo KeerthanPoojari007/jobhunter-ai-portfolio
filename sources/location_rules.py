@@ -1,4 +1,15 @@
-﻿def india_bengaluru_eligible(job: dict) -> bool:
+import re
+
+
+def _has_location_term(location: str, terms: tuple[str, ...]) -> bool:
+    """Match complete location terms, not accidental substrings."""
+    return any(
+        re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", location)
+        for term in terms
+    )
+
+
+def india_bengaluru_eligible(job: dict) -> bool:
     """Allow Bengaluru onsite/hybrid jobs and India-eligible remote jobs only."""
     location = str(job.get("location") or "").casefold()
     mode = str(job.get("work_mode") or "").casefold()
@@ -7,28 +18,34 @@
     india_terms = (
         "india", "bengaluru", "bangalore", "mumbai", "delhi",
         "hyderabad", "pune", "chennai", "kolkata", "noida",
-        "gurugram", "gurgaon", "ahmedabad", "kochi", "coimbatore"
+        "gurugram", "gurgaon", "ahmedabad", "kochi", "coimbatore",
     )
 
     if "hybrid" in mode or "hybrid" in location:
-        return any(term in location for term in bengaluru_terms)
+        return _has_location_term(location, bengaluru_terms)
 
     if "remote" in mode or "remote" in location:
-        return any(term in location for term in india_terms)
+        return _has_location_term(location, india_terms)
 
-    return any(term in location for term in bengaluru_terms)
+    return _has_location_term(location, bengaluru_terms)
 
 
 def workday_bengaluru_eligible(job: dict) -> bool:
-    """Conservatively accept Bengaluru-only or India-eligible remote Workday jobs."""
+    """Accept Bengaluru onsite/hybrid jobs and India-eligible remote Workday jobs."""
     location = str(job.get("location") or "").casefold()
     mode = str(job.get("work_mode") or "").casefold()
 
     if not location:
         return False
 
+    india_terms = (
+        "india", "bengaluru", "bangalore", "mumbai", "delhi",
+        "hyderabad", "pune", "chennai", "kolkata", "noida",
+        "gurugram", "gurgaon", "ahmedabad", "kochi", "coimbatore",
+    )
+
     if "remote" in mode or "remote" in location:
-        return "remote" in location and "india" in location
+        return _has_location_term(location, india_terms)
 
     bengaluru_terms = ("bengaluru", "bangalore")
     other_indian_cities = (
@@ -37,7 +54,7 @@ def workday_bengaluru_eligible(job: dict) -> bool:
         "ahmedabad", "kochi", "coimbatore",
     )
 
-    has_bengaluru = any(term in location for term in bengaluru_terms)
-    has_other_city = any(term in location for term in other_indian_cities)
+    has_bengaluru = _has_location_term(location, bengaluru_terms)
+    has_other_city = _has_location_term(location, other_indian_cities)
 
     return has_bengaluru and not has_other_city

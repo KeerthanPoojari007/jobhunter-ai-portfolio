@@ -35,6 +35,7 @@ demo_data/*.sqlite3
 /demo_data/*.sqlite3
 /demo_data/resumes/
 *.backup*
+*.bak*
 /PROJECT_MEMORY.md
 /PROJECT_MEMORY.md.md
 /Start JobHunter.pyw
@@ -45,3 +46,8 @@ demo_data/*.sqlite3
 /update_*.py
 /upgrade_*.py
 /connect_*.py
+
+# Google OAuth credentials
+/client_secret*.json
+/token.json
+/credentials/

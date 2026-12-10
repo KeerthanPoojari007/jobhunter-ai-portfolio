@@ -194,3 +194,85 @@ def test_overall_analysis_counts_recurring_gaps():
     assert skills["python"]["required_in"] == 2
     assert skills["python"]["not_detected_in_resume"] == 2
     assert skills["excel"]["detected_in_resume"] == 1
+
+def test_new_business_analysis_skills_are_normalized():
+    assert normalize_skill("BRD") == "business requirements document"
+    assert normalize_skill("FRD") == "functional requirements document"
+    assert normalize_skill("User Story") == "user stories"
+    assert normalize_skill("Acceptance Criterion") == "acceptance criteria"
+    assert normalize_skill("Process Flow") == "process mapping"
+    assert normalize_skill("UAT") == "uat"
+
+
+def test_new_tools_and_data_skills_are_extracted():
+    job = {
+        "description": (
+            "Experience with Jira, Confluence, Power Query and DAX. "
+            "Knowledge of ETL, data warehousing and database fundamentals."
+        )
+    }
+
+    detected = {
+        item["skill"] for item in extract_job_requirements(job)
+    }
+
+    assert {
+        "jira",
+        "confluence",
+        "power query",
+        "dax",
+        "etl",
+        "data warehousing",
+        "database concepts",
+    }.issubset(detected)
+
+
+def test_new_ai_skills_are_extracted():
+    job = {
+        "description": (
+            "Experience with LLMs, AI/ML and computer vision. "
+            "Knowledge of large language models is beneficial."
+        )
+    }
+
+    detected = {
+        item["skill"] for item in extract_job_requirements(job)
+    }
+
+    assert {"llms", "ai/ml", "computer vision"}.issubset(detected)
+
+
+def test_llm_evaluation_and_dax_do_not_create_overlapping_skills():
+    job = {
+        "description": "LLM evaluation and DAX experience are required."
+    }
+
+    detected = {
+        item["skill"] for item in extract_job_requirements(job)
+    }
+
+    assert "llm evaluation" in detected
+    assert "dax" in detected
+    assert "llms" not in detected
+    assert "data analysis" not in detected
+
+def test_qualification_headings_classify_following_skills_as_required():
+    headings = (
+        "Minimum Qualifications",
+        "Required Qualifications",
+        "Basic Qualifications",
+        "Essential Qualifications",
+    )
+
+    for heading in headings:
+        results = extract_job_requirements({
+            "description": f"{heading}\nSQL, Python, Stakeholder Management"
+        })
+
+        priorities = {item["skill"]: item["priority"] for item in results}
+
+        assert priorities == {
+            "sql": "Required",
+            "python": "Required",
+            "stakeholder management": "Required",
+        }, f"Incorrect priorities under {heading}"

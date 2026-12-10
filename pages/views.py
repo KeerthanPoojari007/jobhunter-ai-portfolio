@@ -14,11 +14,13 @@ import zipfile
 import pandas as pd
 import streamlit as st
 
-from config import APPLICATION_STATUSES, MAX_RESUME_UPLOAD_BYTES, PUBLIC_DEMO_MODE, RESUME_DIR
-from database import counts, get_profile, get_resume_profile_details, list_jobs, list_resume_uploads, save_profile, save_reviewed_resume_details, store_resume_upload, toggle_saved, update_application
+from config import APPLICATION_STATUSES, LINKEDIN_ALERTS_FEED_URL, MAX_RESUME_UPLOAD_BYTES, PUBLIC_DEMO_MODE, RESUME_DIR
+from database import counts, delete_resume_upload, get_profile, get_resume_profile_details, list_jobs, list_resume_uploads, save_profile, save_reviewed_resume_details, store_resume_upload, toggle_saved, update_application
 from database import import_live_jobs
 from sources import company_boards
 from sources import public_boards
+from sources.linkedin_alerts import LinkedInAlertsAdapter
+from sources.gmail_alerts import GmailLinkedInAlertsAdapter
 from sources.location_rules import india_bengaluru_eligible, workday_bengaluru_eligible
 company_boards = importlib.reload(company_boards)
 public_boards = importlib.reload(public_boards)
@@ -187,7 +189,7 @@ def _public_job_matches_filters(job: dict, filters: dict[str, str]) -> bool:
     return True
 from exports import jobs_to_xlsx
 from matching import scoring as matching_scoring, sorting as matching_sorting
-from matching.skill_gap import analyze_job_skill_gaps, analyze_overall_skill_gaps
+from matching.skill_gap import analyze_job_skill_gaps, analyze_overall_skill_gaps, extract_job_requirements
 from resume_parsing import parser as resume_parser
 
 
@@ -311,11 +313,56 @@ def _resume_upload_section() -> None:
     saved_resumes = list_resume_uploads()
     if saved_resumes:
         st.markdown("**Saved resume files**")
+        profile_details = get_resume_profile_details()
+        confirmed_source_id = profile_details.get("source_resume_upload_id") if profile_details else None
+        confirm_id = st.session_state.get("confirm_delete_resume_id")
+
         for resume_file in saved_resumes:
-            st.markdown(
-                f"- **{escape(resume_file['original_name'])}** · {_format_file_size(resume_file['size_bytes'])}"
-                f" · saved as `resumes/{escape(resume_file['stored_name'])}`"
-            )
+            resume_id = int(resume_file["id"])
+            file_col, action_col = st.columns([5, 1])
+            with file_col:
+                st.markdown(
+                    f"**{escape(resume_file['original_name'])}** ? {_format_file_size(resume_file['size_bytes'])}"
+                    f" ? saved as `resumes/{escape(resume_file['stored_name'])}`"
+                )
+                if confirmed_source_id == resume_id:
+                    st.caption("Source of your confirmed profile details. Deleting the file will keep those details.")
+
+            with action_col:
+                if st.button("Delete", key=f"delete_resume_{resume_id}", type="secondary"):
+                    st.session_state["confirm_delete_resume_id"] = resume_id
+                    confirm_id = resume_id
+
+            if confirm_id == resume_id:
+                st.warning(f"Delete **{escape(resume_file['original_name'])}**? This cannot be undone.")
+                confirm_col, cancel_col = st.columns(2)
+                with confirm_col:
+                    if st.button("Confirm delete", key=f"confirm_delete_resume_{resume_id}", type="primary"):
+                        try:
+                            result = delete_resume_upload(resume_id)
+                            if result is None:
+                                st.error("This resume record no longer exists.")
+                            else:
+                                reviews = st.session_state.get("resume_parse_reviews", {})
+                                reviews.pop(str(resume_id), None)
+                                for state_key in list(st.session_state.keys()):
+                                    if state_key.startswith(f"resume_review_{resume_id}_"):
+                                        st.session_state.pop(state_key, None)
+                                selected_resume = st.session_state.get("resume_parse_file_choice")
+                                if isinstance(selected_resume, dict) and selected_resume.get("id") == resume_id:
+                                    st.session_state.pop("resume_parse_file_choice", None)
+                                st.session_state.pop("confirm_delete_resume_id", None)
+                                if result["file_removed"]:
+                                    st.success("Resume deleted. Your confirmed profile details were preserved.")
+                                else:
+                                    st.success("Resume record deleted. The file was already missing; your confirmed profile details were preserved.")
+                                st.rerun()
+                        except (OSError, ValueError, PermissionError) as error:
+                            st.error(f"Could not delete the resume: {error}")
+                with cancel_col:
+                    if st.button("Cancel", key=f"cancel_delete_resume_{resume_id}"):
+                        st.session_state.pop("confirm_delete_resume_id", None)
+                        st.rerun()
     else:
         st.caption("No resume files have been saved yet.")
 
@@ -656,13 +703,8 @@ def _job_card(job: dict, index: int, *, show_score: bool = False, profile: dict 
     experience = _experience_summary(job.get("experience", ""), job.get("description", ""))
 
     with st.container(border=True):
-        top_left, top_right = st.columns([4, 1])
-        with top_left:
-            st.markdown(f"### {title}")
-            st.markdown(f"**{company}** · {location} · {work_mode}")
-        with top_right:
-            if show_score:
-                st.metric("Trial profile match" if trial_active else "Sample profile match" if PUBLIC_DEMO_MODE else "Resume match", f"{job.get('match_score', 0)}%")
+        st.markdown(f"### {title}")
+        st.markdown(f"**{company}** | {location} | {work_mode}")
 
         if job.get("is_demo"):
             st.badge("DEMO · fictional", color="orange")
@@ -683,11 +725,42 @@ def _job_card(job: dict, index: int, *, show_score: bool = False, profile: dict 
 
         if show_score:
             st.caption("Match components")
-            component_columns = st.columns(4)
+            component_columns = st.columns(5)
+            insufficient_evidence = (
+                not PUBLIC_DEMO_MODE
+                and not job.get("is_demo")
+                and job.get("match_information_status") == "insufficient"
+            )
+            with component_columns[0]:
+                if insufficient_evidence:
+                    st.markdown(
+                        """
+                        <div style="background: #ffffff; border: 1px solid rgba(128,128,128,0.25);
+                                    border-radius: 0.5rem;
+                                    padding: 1rem;
+                                    min-height: 120px;
+                                    box-sizing: border-box;">
+                            <div style="font-size: 0.85rem; color: var(--text-color);
+                                        opacity: 0.75; margin-bottom: 0.65rem;">
+                                Resume match
+                            </div>
+                            <div style="font-size: 1.15rem; font-weight: 500;
+                                        line-height: 1.35; overflow-wrap: anywhere;">
+                                Insufficient info
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    match_label = "Trial profile match" if trial_active else "Sample profile match" if PUBLIC_DEMO_MODE else "Resume match"
+                    st.metric(match_label, f"{job.get('match_score', 0)}%", height=120)
             component_values = _match_component_values(job.get("score_breakdown", {}))
-            for column, (label, value, _is_scored) in zip(component_columns, component_values):
+            for column, (label, value, _is_scored) in zip(component_columns[1:], component_values):
                 with column:
                     st.metric(label, value, height=120)
+            if insufficient_evidence:
+                st.caption("No recognized job skills or experience requirement is available; this listing cannot be reliably scored.")
             if any(not is_scored for _, _, is_scored in component_values):
                 st.caption("— means there is not enough job or profile information to score that component.")
 
@@ -957,7 +1030,7 @@ def _render_jobs(title: str, kicker: str, description: str, *, saved: bool = Fal
         st.info("Live search checks approved public feeds using your trial criteria." if st.session_state.get("public_trial_profile") else "Live search checks approved public feeds using the fictional sample profile.")
         st.caption("Results and trial criteria stay in this browser session. Public-feed responses are cached in server memory for five minutes. No profile or activity data is saved.")
     else:
-        st.caption("Fetch uses read-only public job feeds only. Coverage depends on those feeds and cannot guarantee every vacancy. It does not access or change LinkedIn or send your resume. YubHub and Remote OK feed jobs keep source credit and direct links. Himalayas listings link to the source and use its provided application link. Remote listings must explicitly allow India or identify an Indian location. Onsite and hybrid listings are limited to Bengaluru/Bangalore. APAC, Asia, and worldwide labels alone do not qualify. LinkedIn, Naukri, Indeed, Glassdoor, and Google Jobs open as external searches and are not scraped or signed into.")
+        st.caption("Fetch uses read-only public job feeds only. Coverage depends on those feeds and cannot guarantee every vacancy. It does not access or change LinkedIn or send your resume. YubHub and Remote OK feed jobs keep source credit and direct links. Himalayas listings link to the source and use its provided application link. Remote listings must explicitly allow India or identify an Indian location. Onsite and hybrid listings are limited to Bengaluru/Bangalore. APAC, Asia, and worldwide labels alone do not qualify. LinkedIn, Naukri, Indeed, Glassdoor, and Google Jobs remain external searches. An optional user-provided LinkedIn alert RSS/Atom feed can be read if configured; no LinkedIn sign-in or account changes are performed.")
     if st.button("Fetch live jobs", key="fetch_live_company_jobs", type="primary", disabled=PUBLIC_DEMO_MODE and saved):
         with st.spinner("Checking employer boards and public job feeds..."):
             source_errors = {}
@@ -990,6 +1063,15 @@ def _render_jobs(title: str, kicker: str, description: str, *, saved: bool = Fal
                     "Himalayas": public_result.get("Himalayas", []),
                     "YubHub": public_result.get("YubHub", []),
                 }
+
+                if LINKEDIN_ALERTS_FEED_URL:
+                    try:
+                        linkedin_jobs = LinkedInAlertsAdapter(
+                            LINKEDIN_ALERTS_FEED_URL
+                        ).fetch_jobs(api_query, api_city)
+                        source_jobs["LinkedIn job alerts"] = linkedin_jobs
+                    except Exception as exc:
+                        source_errors["LinkedIn job alerts"] = str(exc)
 
             all_jobs = [job for source_list in source_jobs.values() for job in source_list]
             eligible_jobs = [job for job in all_jobs if _job_location_eligible(job)]
@@ -1046,6 +1128,52 @@ def _render_jobs(title: str, kicker: str, description: str, *, saved: bool = Fal
 
             for source_name, error in source_errors.items():
                 st.warning(f"{source_name} could not be refreshed: {error}")
+
+    if not PUBLIC_DEMO_MODE and not saved and not matched:
+        st.caption(
+            "Gmail sync is manual and uses Google's read-only mailbox permission. "
+            "This app searches LinkedIn job-alert sender addresses only; "
+            "it does not send, delete, or modify emails."
+        )
+        if st.button(
+            "Sync LinkedIn Alerts",
+            key="sync_linkedin_gmail_alerts",
+            type="secondary",
+        ):
+            with st.spinner("Reading LinkedIn job-alert emails from Gmail..."):
+                try:
+                    gmail_jobs = GmailLinkedInAlertsAdapter().fetch_jobs(
+                        query=api_query,
+                        location=api_city,
+                    )
+                    eligible_jobs = [
+                        job for job in gmail_jobs
+                        if _job_location_eligible(job)
+                    ]
+                    rejected_count = len(gmail_jobs) - len(eligible_jobs)
+
+                    import_result = {
+                        "inserted": 0,
+                        "updated": 0,
+                        "skipped": 0,
+                    }
+                    if eligible_jobs:
+                        import_result = import_live_jobs(eligible_jobs)
+
+                    st.success(
+                        f"Gmail sync complete: {len(gmail_jobs)} jobs found, "
+                        f"{len(eligible_jobs)} eligible for India/Bengaluru, "
+                        f"{rejected_count} excluded by location. "
+                        f"{import_result['inserted']} added, "
+                        f"{import_result['updated']} updated, "
+                        f"{import_result['skipped']} unchanged or skipped."
+                    )
+                    if not gmail_jobs:
+                        st.info(
+                            "No matching LinkedIn job-alert emails or job listings were found."
+                        )
+                except Exception as exc:
+                    st.error(f"Gmail sync failed: {exc}")
 
     if saved:
         freshness = "Any posting date"
@@ -1217,24 +1345,113 @@ def _render_jobs(title: str, kicker: str, description: str, *, saved: bool = Fal
 
 def render_page(page: str) -> None:
     if page == "Dashboard":
+        now = datetime.now().astimezone()
+        hour = now.hour
+        greeting = (
+            "Good morning!" if 5 <= hour < 12 else
+            "Good afternoon!" if 12 <= hour < 17 else
+            "Good evening!" if 17 <= hour < 21 else
+            "Welcome back!"
+        )
+
+        _heading(
+            "YOUR WORKSPACE",
+            greeting,
+            now.strftime("%A, %d %B %Y"),
+        )
+
         if PUBLIC_DEMO_MODE:
-            _heading("Portfolio demo", "Explore JobHunter AI.", "A read-only walkthrough using fictional sample jobs and a fictional sample profile.")
-            st.markdown('<div class="hero"><div class="eyebrow">Fictional sample workspace</div><h2 style="margin:.3rem 0">Explore search, transparent matching, and job details.</h2><p class="small-muted">Profile edits, resume uploads, saved jobs, and application tracking are disabled. Live search results stay in this session only.</p></div>', unsafe_allow_html=True)
+            profile = st.session_state.get("public_trial_profile") or get_profile()
+            resume_details = {}
+            st.info(
+                "Read-only demo workspace. Sample records are fictional; "
+                "your trial profile stays in this browser session."
+            )
         else:
-            _heading("A calmer job search", "Find your next opportunity.", "A private workspace to explore roles, track applications, and keep your search moving.")
-            st.markdown('<div class="hero"><div class="eyebrow">Your workspace, at a glance</div><h2 style="margin:.3rem 0">Build momentum, one good fit at a time.</h2><p class="small-muted">Start with demo records, add your profile, and organize the roles you want to pursue.</p></div>', unsafe_allow_html=True)
-        k = counts(); cols = st.columns(4)
-        for col, (label, value) in zip(cols, [("Job records", k["jobs"]), ("Saved roles", k["saved"]), ("Applications", k["applications"]), ("Interviews", k["interviews"]) ]): col.metric(label, value)
-        st.subheader("A simple way to stay organized")
-        steps = st.columns(3)
-        for col, num, label, copy in zip(steps, ["01", "02", "03"], ["Shape your profile", "Find promising roles", "Track your progress"], ["Add skills and target titles to personalize match scores.", "Use search and filters on your saved or connected job sources.", "Update each role’s status as your application moves forward."]):
-            with col:
-                st.markdown(f'<section class="job-card"><div class="eyebrow">{num}</div><h3>{label}</h3><p class="small-muted">{copy}</p></section>', unsafe_allow_html=True)
-        demos = list_jobs()[:3]
-        if demos:
-            st.subheader("Explore demo records")
-            for i, job in enumerate(demos): _job_card(job, i)
-        st.info("The sample profile is fictional. Live search results are session-only; profile, resume, and activity changes are disabled." if PUBLIC_DEMO_MODE else "Sample roles are fictional demos. Use Find Jobs to fetch current listings from the connected sources.")
+            profile = get_profile()
+            resume_data = get_resume_profile_details()
+            resume_details = resume_data.get("details", {}) if resume_data else {}
+
+        all_jobs = list_jobs()
+        k = counts()
+
+        st.markdown("### Your activity at a glance")
+        metric_cols = st.columns(4)
+        metrics = [
+            ("Available jobs", k["jobs"]),
+            ("Saved roles", k["saved"]),
+            ("Applications", k["applications"]),
+            ("Interviews", k["interviews"]),
+        ]
+        for col, (label, value) in zip(metric_cols, metrics):
+            col.metric(label, value)
+
+        st.divider()
+        st.markdown("### Application pipeline")
+        tracked_jobs = list_jobs(tracked_only=True)
+        pipeline_cols = st.columns(3)
+        for index, status in enumerate(APPLICATION_STATUSES):
+            count = sum(
+                1 for job in tracked_jobs
+                if job.get("application_status") == status
+            )
+            pipeline_cols[index % 3].metric(status, count)
+
+        st.markdown("### Recommended roles")
+        ranked_jobs = matching_scoring.rank_jobs(
+            list(all_jobs), profile, resume_details
+        )
+        if ranked_jobs:
+            for index, job in enumerate(ranked_jobs[:3]):
+                _job_card(
+                    job,
+                    index,
+                    show_score=True,
+                    profile=profile,
+                    resume_details=resume_details,
+                )
+        else:
+            st.info("No job records are available yet. Visit Find Jobs to explore listings.")
+
+        st.divider()
+        st.markdown("### Recent activity")
+        activity = []
+
+        if not PUBLIC_DEMO_MODE:
+            for job in all_jobs:
+                title = job.get("title") or "Untitled role"
+                saved_at = job.get("saved_at")
+                applied_date = job.get("applied_date")
+                status = job.get("application_status")
+
+                if saved_at:
+                    activity.append((str(saved_at), f"Saved role: {title}"))
+
+                if applied_date and status and status != "Interested":
+                    activity.append(
+                        (str(applied_date), f"{status}: {title}")
+                    )
+
+            for upload in list_resume_uploads():
+                uploaded_at = upload.get("uploaded_at")
+                if uploaded_at:
+                    activity.append(
+                        (str(uploaded_at), "Uploaded a resume")
+                    )
+
+        activity.sort(key=lambda item: item[0], reverse=True)
+        if activity:
+            for timestamp, description in activity[:6]:
+                st.markdown(f"- **{description}** ? {timestamp}")
+        elif PUBLIC_DEMO_MODE:
+            st.caption("Personal activity is not collected or displayed in the public demo.")
+        else:
+            st.caption("Your saved-role, application and resume activity will appear here.")
+
+        st.caption(
+            "Match scores are estimates based on available profile evidence, "
+            "not predictions of hiring outcomes. Applications are never submitted automatically."
+        )
     elif page == "Find Jobs": _render_jobs("Explore roles", "Find jobs", "Search the local job library and connected permitted sources.")
     elif page == "Matched Jobs": _render_jobs("Ranked by your profile", "Matched jobs", "All eligible local listings are ranked by the profile evidence available; choose a posting window or close-match filter to narrow them.", matched=True)
     elif page == "Saved Jobs": _render_jobs("Your shortlist.", "Saved jobs", "Roles you have saved for a closer look.", saved=True)
@@ -1367,6 +1584,76 @@ def render_page(page: str) -> None:
                 "evidence; it does not mean you lack the skill. Manually entered "
                 "profile skills are not treated as verified resume evidence."
             )
+    elif page == "JD Analyzer":
+        _heading("Understand the requirements", "JD Analyzer", "Paste a job description to identify recognized skills and compare them with your confirmed resume evidence.")
+
+        if PUBLIC_DEMO_MODE:
+            st.info("JD Analyzer is available in your private local workspace. The public demo does not use fictional profiles as resume evidence.")
+        else:
+            with st.form("jd_analyzer_form"):
+                jd_input = st.text_area(
+                    "Paste job description",
+                    height=280,
+                    placeholder="Paste the complete job description here...",
+                    key="jd_analyzer_text",
+                )
+                submitted = st.form_submit_button("Analyze JD", type="primary")
+
+            if submitted:
+                if not jd_input.strip():
+                    st.warning("Paste a job description before starting the analysis.")
+                else:
+                    requirements = extract_job_requirements({"description": jd_input})
+                    confirmed_data = get_resume_profile_details()
+                    confirmed_details = confirmed_data.get("details", {}) if confirmed_data else {}
+                    has_confirmed_resume = bool(confirmed_details)
+
+                    st.session_state["jd_analyzer_last_text"] = jd_input
+                    st.session_state["jd_analyzer_requirements"] = requirements
+                    st.session_state["jd_analyzer_has_resume"] = has_confirmed_resume
+
+                    if requirements and has_confirmed_resume:
+                        st.session_state["jd_analyzer_result"] = analyze_job_skill_gaps(
+                            {"description": jd_input},
+                            resume_details=confirmed_details,
+                        )
+                    else:
+                        st.session_state["jd_analyzer_result"] = None
+
+            last_text = st.session_state.get("jd_analyzer_last_text", "")
+            if last_text and last_text == st.session_state.get("jd_analyzer_text", ""):
+                requirements = st.session_state.get("jd_analyzer_requirements", [])
+                result = st.session_state.get("jd_analyzer_result")
+                has_confirmed_resume = st.session_state.get("jd_analyzer_has_resume", False)
+
+                st.divider()
+                st.subheader("Analysis results")
+
+                if not requirements:
+                    st.info("No skills from the current recognized skill catalogue were identified. This does not mean the job has no requirements.")
+                elif not has_confirmed_resume:
+                    st.warning("No confirmed resume details are available. The job requirements are shown below, but resume gaps and coverage cannot be calculated. Upload and confirm your resume details under Resume Profile.")
+                else:
+                    st.caption("Comparison uses confirmed resume details only. Manually entered profile skills are not treated as resume evidence.")
+                    col1, col2 = st.columns(2)
+                    col1.metric("Required skill coverage", result["coverage_label"])
+                    col2.metric("Required skills detected", f'{result["required_detected"]}/{result["required_count"]}')
+
+                if requirements:
+                    display_requirements = result["requirements"] if result else requirements
+                    for priority in ("Required", "Preferred", "Unclassified"):
+                        group = [item for item in display_requirements if item["priority"] == priority]
+                        if group:
+                            st.markdown(f"**{priority} skills ({len(group)})**")
+                            for item in group:
+                                line = f"- **{item['skill']}**"
+                                if result:
+                                    line += f" — {item['resume_status']}"
+                                    if item["resume_status"] == "Detected":
+                                        line += f" ({item['resume_source']})"
+                                st.markdown(line)
+
+                    st.caption("Only skills recognized by the current skill catalogue are included. Priority labels are based on wording found near each skill; ambiguous or conflicting wording remains Unclassified. Not detected means not found in confirmed resume evidence, not necessarily that you lack the skill.")
     elif page == "About":
         _heading(
             "Project overview",

@@ -371,6 +371,7 @@ def _score_breakdown(
         role_matches = set()
 
     experience_requirement = _job_experience_requirement(job)
+    has_requirement_evidence = bool(requirements or experience_requirement)
     experience_score = _experience_score(
         experience_requirement, profile.get("experience_level")
     )
@@ -408,6 +409,9 @@ def _score_breakdown(
 
     return {
         "match_score": final_score,
+        "match_information_status": (
+            "available" if has_requirement_evidence else "insufficient"
+        ),
         "matching_skills": matching_skills,
         "missing_skills": missing_skills,
         "experience_fit": experience_fit,
